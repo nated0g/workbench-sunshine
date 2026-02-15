@@ -34,6 +34,9 @@
 #include "src/logging.h"
 #include "src/platform/common.h"
 #include "vaapi.h"
+#ifdef SUNSHINE_BUILD_SOCK
+  #include "sockinput.h"
+#endif
 
 #ifdef __GNUC__
   #define SUNSHINE_GNUC_EXTENSION __extension__
@@ -787,6 +790,9 @@ namespace platf {
 #ifdef SUNSHINE_BUILD_X11
       X11,  ///< X11
 #endif
+#ifdef SUNSHINE_BUILD_SOCK
+      SOCK,  ///< sockgrab (vsock from Firecracker VM)
+#endif
       MAX_FLAGS  ///< The maximum number of flags
     };
   }  // namespace source
@@ -829,6 +835,15 @@ namespace platf {
   }
 #endif
 
+#ifdef SUNSHINE_BUILD_SOCK
+  std::vector<std::string> sock_display_names();
+  std::shared_ptr<display_t> sock_display(mem_type_e hwdevice_type, const std::string &display_name, const video::config_t &config);
+
+  bool verify_sock() {
+    return true;  // sockgrab is always available when compiled in
+  }
+#endif
+
   std::vector<std::string> display_names(mem_type_e hwdevice_type) {
 #ifdef SUNSHINE_BUILD_CUDA
     // display using NvFBC only supports mem_type_e::cuda
@@ -849,6 +864,11 @@ namespace platf {
 #ifdef SUNSHINE_BUILD_X11
     if (sources[source::X11]) {
       return x11_display_names();
+    }
+#endif
+#ifdef SUNSHINE_BUILD_SOCK
+    if (sources[source::SOCK]) {
+      return sock_display_names();
     }
 #endif
     return {};
@@ -886,6 +906,12 @@ namespace platf {
     if (sources[source::X11]) {
       BOOST_LOG(info) << "Screencasting with X11"sv;
       return x11_display(hwdevice_type, display_name, config);
+    }
+#endif
+#ifdef SUNSHINE_BUILD_SOCK
+    if (sources[source::SOCK]) {
+      BOOST_LOG(info) << "Screencasting with sockgrab (vsock)"sv;
+      return sock_display(hwdevice_type, display_name, config);
     }
 #endif
 
@@ -943,6 +969,27 @@ namespace platf {
     if (config::video.capture.empty() || config::video.capture == "x11") {
       if (verify_x11()) {
         sources[source::X11] = true;
+      }
+    }
+#endif
+#ifdef SUNSHINE_BUILD_SOCK
+    if ((config::video.capture.empty() && sources.none()) || config::video.capture == "sock") {
+      if (verify_sock()) {
+        sources[source::SOCK] = true;
+
+        // Initialize vsock input forwarding
+        std::string uds_path = "/tmp/firecracker-vsock.sock";
+        uint32_t input_port = 5901;
+        if (auto *p = std::getenv("WB_VSOCK_UDS")) {
+          uds_path = p;
+        }
+        if (auto *p = std::getenv("WB_VSOCK_INPUT_PORT")) {
+          input_port = std::stoul(p);
+        }
+        if (sockinput::init(uds_path, input_port) != 0) {
+          BOOST_LOG(warning) << "sockgrab: failed to initialize vsock input forwarding"sv;
+          // Continue anyway — capture will work, input won't
+        }
       }
     }
 #endif

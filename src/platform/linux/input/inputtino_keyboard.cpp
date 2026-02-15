@@ -14,6 +14,9 @@
 #include "src/logging.h"
 #include "src/platform/common.h"
 #include "src/utility.h"
+#ifdef SUNSHINE_BUILD_SOCK
+  #include "src/platform/linux/sockinput.h"
+#endif
 
 using namespace std::literals;
 
@@ -149,6 +152,25 @@ namespace platf::keyboard {
   };
 
   void update(input_raw_t *raw, uint16_t modcode, bool release, uint8_t flags) {
+#ifdef SUNSHINE_BUILD_SOCK
+    if (sockinput::is_connected()) {
+      // modcode is a Windows VK code. Convert to Linux scancode for uinput.
+      // key_mappings maps Linux scancode -> VK code; we need the reverse.
+      uint16_t linux_scancode = 0;
+      for (const auto &[scancode, vk] : key_mappings) {
+        if (vk == static_cast<short>(modcode)) {
+          linux_scancode = static_cast<uint16_t>(scancode);
+          break;
+        }
+      }
+      if (linux_scancode != 0) {
+        sockinput::key_update(linux_scancode, release);
+      } else {
+        BOOST_LOG(debug) << "sockinput: no Linux scancode for VK 0x" << std::hex << modcode;
+      }
+      return;
+    }
+#endif
     if (raw->keyboard) {
       if (release) {
         (*raw->keyboard).release(modcode);

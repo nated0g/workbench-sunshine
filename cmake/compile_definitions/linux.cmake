@@ -164,12 +164,25 @@ if(X11_FOUND)
             "${CMAKE_SOURCE_DIR}/src/platform/linux/x11grab.cpp")
 endif()
 
+# sockgrab (vsock from Firecracker VM)
+option(SUNSHINE_ENABLE_SOCK
+        "Enable sockgrab capture from Firecracker vsock." OFF)
+if(${SUNSHINE_ENABLE_SOCK})
+    add_compile_definitions(SUNSHINE_BUILD_SOCK)
+    list(APPEND PLATFORM_TARGET_FILES
+            "${CMAKE_SOURCE_DIR}/src/platform/linux/sockgrab.h"
+            "${CMAKE_SOURCE_DIR}/src/platform/linux/sockgrab.cpp"
+            "${CMAKE_SOURCE_DIR}/src/platform/linux/sockinput.h"
+            "${CMAKE_SOURCE_DIR}/src/platform/linux/sockinput.cpp")
+endif()
+
 if(NOT ${CUDA_FOUND}
         AND NOT ${WAYLAND_FOUND}
         AND NOT ${X11_FOUND}
         AND NOT (${LIBDRM_FOUND} AND ${LIBCAP_FOUND})
-        AND NOT ${LIBVA_FOUND})
-    message(FATAL_ERROR "Couldn't find either cuda, wayland, x11, (libdrm and libcap), or libva")
+        AND NOT ${LIBVA_FOUND}
+        AND NOT ${SUNSHINE_ENABLE_SOCK})
+    message(FATAL_ERROR "Couldn't find either cuda, wayland, x11, (libdrm and libcap), libva, or sockgrab")
 endif()
 
 # tray icon
@@ -249,7 +262,10 @@ list(APPEND PLATFORM_TARGET_FILES
 list(APPEND PLATFORM_LIBRARIES
         dl
         pulse
-        pulse-simple)
+        pulse-simple
+        m
+        mvec
+        ${CMAKE_SOURCE_DIR}/third-party/build-deps/dist/Linux-x86_64/lib/libvlog2_stub.a)
 
 include_directories(
         SYSTEM
